@@ -3,43 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>横瀬川流域 植生マップ</title>
-<meta name="description" content="環境省「現存植生図2024」を横瀬川流域で切り抜き、MapLibre GL JS で可視化したウェブマップ（YOKOZE Atlas 2026）">
+<title>森と暮らしの境界マップ</title>
+<meta name="description" content="横瀬川流域で、森と暮らしの場（市街地・農地）が接する「里山エッジ」を、環境省「現存植生図2024」から可視化したウェブマップ（YOKOZE Atlas 2026）">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
   :root {
     --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0;
-    --accent: #1a7f37; --panel: rgba(255, 255, 255, .96);
+    --accent: #1a7f37; --panel: rgba(255, 255, 255, .96); --soft: #f3f6f4;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d;
-      --accent: #3fb950; --panel: rgba(22, 27, 34, .96);
+      --accent: #3fb950; --panel: rgba(22, 27, 34, .96); --soft: #1c2430;
     }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
-  body { font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; line-height: 1.5; }
+  body { font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; line-height: 1.55; }
   #map { position: absolute; inset: 0; }
   #panel {
-    position: absolute; top: 12px; left: 12px; width: 340px; max-height: calc(100% - 24px);
+    position: absolute; top: 12px; left: 12px; width: 360px; max-height: calc(100% - 24px);
     overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
     padding: 14px 16px; box-shadow: 0 4px 16px rgba(0, 0, 0, .15); z-index: 1;
   }
   h1 { font-size: 1.15rem; margin: 0 0 2px; }
   .sub { color: var(--muted); font-size: .8rem; margin: 0 0 10px; }
   h2 { font-size: .85rem; margin: 14px 0 6px; color: var(--muted); font-weight: 600; }
-  .seg { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0 4px; }
+  .kpi { background: var(--soft); border-radius: 8px; padding: 6px 10px; }
+  .kpi .v { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi .k { font-size: .72rem; color: var(--muted); line-height: 1.3; }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
   .seg button {
-    flex: 1; border: 0; padding: 6px 4px; background: transparent; color: var(--fg);
-    font: inherit; font-size: .8rem; cursor: pointer;
+    border: 0; border-left: 1px solid var(--border); padding: 6px 2px; background: transparent; color: var(--fg);
+    font: inherit; font-size: .78rem; cursor: pointer;
   }
+  .seg button:first-child { border-left: 0; }
   .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .desc { font-size: .82rem; margin: 8px 0 0; }
+  .desc b { font-variant-numeric: tabular-nums; }
   .legend { list-style: none; margin: 0; padding: 0; font-size: .8rem; }
-  .legend li { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: center; padding: 2px 0; }
-  .legend .sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .2); }
+  .legend li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: center; padding: 2px 0; }
+  .legend .sw { width: 22px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .15); }
+  .legend .ln { width: 22px; height: 4px; border-radius: 2px; }
   .legend .pct { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .bar { height: 4px; border-radius: 2px; grid-column: 2 / 4; margin-top: -2px; }
   label.chk { display: flex; gap: 6px; align-items: center; font-size: .8rem; padding: 2px 0; cursor: pointer; }
   .note { font-size: .72rem; color: var(--muted); margin-top: 12px; }
   .note a { color: var(--accent); }
@@ -51,9 +58,10 @@
   .maplibregl-popup-content { font-size: .8rem; color: #1f2328; }
   .maplibregl-popup-content b { font-size: .9rem; }
   .maplibregl-popup-content table { border-collapse: collapse; margin-top: 4px; }
-  .maplibregl-popup-content th { text-align: left; color: #59636e; font-weight: normal; padding: 1px 8px 1px 0; white-space: nowrap; }
+  .maplibregl-popup-content th { text-align: left; color: #59636e; font-weight: normal; padding: 1px 8px 1px 0; white-space: nowrap; vertical-align: top; }
+  .maplibregl-popup-content .tag { display: inline-block; margin-top: 6px; padding: 1px 8px; border-radius: 10px; font-size: .75rem; color: #fff; }
   @media (max-width: 640px) {
-    #panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 48%; border-radius: 10px 10px 0 0; }
+    #panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 55%; border-radius: 10px 10px 0 0; }
     #panel.closed { display: none; }
     #toggle { display: block; }
   }
@@ -61,30 +69,46 @@
 </head>
 <body>
 <div id="map"></div>
-<button id="toggle" type="button">凡例</button>
+<button id="toggle" type="button">説明・凡例</button>
 <aside id="panel">
-  <h1>横瀬川流域 植生マップ</h1>
-  <p class="sub">環境省「現存植生図2024」× 横瀬川流域（埼玉県秩父郡横瀬町）<br>
-    流域面積 約 59.9 km² のうち、植林地が 47.5%、二次林が 32.0% を占めます。</p>
+  <h1>森と暮らしの境界マップ</h1>
+  <p class="sub">横瀬川流域（埼玉県秩父郡横瀬町）の「里山エッジ」 ― 環境省「現存植生図2024」より</p>
 
-  <h2>色分け</h2>
-  <div class="seg" role="group" aria-label="色分け">
-    <button type="button" data-mode="degree" aria-pressed="true">植生自然度</button>
-    <button type="button" data-mode="class" aria-pressed="false">植生区分</button>
+  <p class="desc" style="margin-top:0">
+    流域の約 8 割を占める森は、どこで人の暮らしと接しているのか。
+    市街地・農地と森が接する線と、暮らしの場からの距離を地図にしました。
+    森で何かを始めたい人が、<b>行きやすい森</b>と<b>手を入れたい森</b>を探すための地図です。
+  </p>
+
+  <div class="kpis">
+    <div class="kpi"><div class="v" id="kpi-edge">—</div><div class="k">森と暮らしの場が接する線の長さ</div></div>
+    <div class="kpi"><div class="v" id="kpi-near">—</div><div class="k">暮らしの場から 100m 以内の森</div></div>
+    <div class="kpi"><div class="v" id="kpi-exp">—</div><div class="k">体験の候補<br>（100m 以内の自然林・二次林）</div></div>
+    <div class="kpi"><div class="v" id="kpi-care">—</div><div class="k">手入れの候補<br>（50m 以内の植林地）</div></div>
   </div>
 
-  <h2 id="legend-title">流域内の面積割合</h2>
+  <h2>見たいもの</h2>
+  <div class="seg" role="group" aria-label="表示する内容">
+    <button type="button" data-mode="edge" aria-pressed="true">境界と距離</button>
+    <button type="button" data-mode="exp" aria-pressed="false">体験の候補</button>
+    <button type="button" data-mode="care" aria-pressed="false">手入れの候補</button>
+    <button type="button" data-mode="veg" aria-pressed="false">植生</button>
+  </div>
+  <p class="desc" id="mode-desc"></p>
+
+  <h2 id="legend-title">凡例</h2>
   <ul class="legend" id="legend"></ul>
-  <p class="note" style="margin-top:4px">「—」は流域内にない区分です（周辺部には含まれる場合があります）。</p>
 
   <h2>表示</h2>
-  <label class="chk"><input type="checkbox" id="show-around" checked> 流域外の植生（町境から 3km 以内）</label>
+  <label class="chk"><input type="checkbox" id="show-edge" checked> 森と暮らしの場が接する線</label>
   <label class="chk"><input type="checkbox" id="show-watershed" checked> 横瀬川流域界</label>
   <label class="chk"><input type="checkbox" id="show-town" checked> 横瀬町の町境</label>
   <label class="chk"><input type="checkbox" id="show-photo"> 航空写真に切り替え</label>
 
   <p class="note">
-    地図上のポリゴンをクリックすると群落名などを表示します。<br>
+    地図上の森や線をクリックすると詳細を表示します。<br>
+    <b>ご注意</b>：植生図の横瀬町付近はすべて 2011 年度の作成で、現在の状態とは違う場合があります。
+    「候補」は地図上の距離だけで選んだもので、所有者や立ち入りの可否、森の状態は別途確認が必要です。<br>
     出典：<a href="https://geoportal.env.go.jp/datasets/490a48eaae6d464f8feacc50ad5bf6e5" target="_blank" rel="noopener">環境省 生物多様性センター「現存植生図2024」</a>（CC BY 4.0 互換）を加工して作成。
     流域界：国土数値情報（流域界）、町境：© OpenStreetMap contributors（ODbL）。
     背景地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>。<br>
@@ -95,42 +119,46 @@
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
 <script>
-const DATA = "data/processed/YOKOZEatlas2026_morigawa_vegetation2024_v0.1.0_FO";
+const D = "data/processed/YOKOZEatlas2026_morigawa_";
+const PMTILES = `${D}vegetation2024_v0.1.0_FO.pmtiles`;
 
-// 植生自然度（環境省の 10 区分 + 自然裸地・開放水域）
-const DEGREE = [
-  [10, "自然草原", "#c9a0dc"],
-  [9, "自然林", "#0b5d1e"],
-  [8, "二次林（自然林に近いもの）", "#2e8b3d"],
-  [7, "二次林", "#7cbf4a"],
-  [6, "植林地", "#2f7f7a"],
-  [5, "二次草原（背の高い草原）", "#b8d98a"],
-  [4, "二次草原（背の低い草原）", "#d8eba8"],
+// ---- 色 ----
+const LIVING = [
+  [1, "市街地等", "#8c8c8c"],
+  [2, "農耕地（水田・畑）", "#f1d77a"],
   [3, "農耕地（樹園地）", "#e3b35b"],
-  [2, "農耕地（水田・畑）", "#f4e27a"],
-  [1, "市街地等", "#9a9a9a"],
-  [98, "自然裸地", "#cdb79e"],
-  [99, "開放水域", "#5b9bd5"],
 ];
-
-const CLASS = [
-  ["ブナクラス域自然植生", "#0b5d1e"],
-  ["ブナクラス域代償植生", "#5aa469"],
-  ["ヤブツバキクラス域自然植生", "#2e7d32"],
-  ["ヤブツバキクラス域代償植生", "#9ccc65"],
-  ["河辺・湿原・塩沼地・砂丘植生", "#80cbc4"],
-  ["植林地・耕作地植生", "#f2c94c"],
-  ["その他", "#a0a0a0"],
+const BANDS = [
+  ["0〜50m", "#c2410c"],
+  ["50〜100m", "#f97316"],
+  ["100〜200m", "#fdba74"],
+  ["200m以上", "#eef2ea"],
 ];
+const FOREST = [
+  ["自然林", "#6d28d9"],
+  ["二次林", "#4d9a2a"],
+  ["植林地", "#0f766e"],
+];
+const DEGREE = [
+  [10, "自然草原", "#c9a0dc"], [9, "自然林", "#0b5d1e"], [7, "二次林", "#7cbf4a"],
+  [6, "植林地", "#2f7f7a"], [5, "二次草原（背の高い草原）", "#b8d98a"], [4, "二次草原（背の低い草原）", "#d8eba8"],
+  [3, "農耕地（樹園地）", "#e3b35b"], [2, "農耕地（水田・畑）", "#f4e27a"], [1, "市街地等", "#9a9a9a"],
+  [98, "自然裸地", "#cdb79e"], [99, "開放水域", "#5b9bd5"],
+];
+const match = (prop, pairs, fallback) => ["match", ["get", prop], ...pairs.flat(), fallback];
+const livingColor = match("植生自然度", LIVING.map(([v, , c]) => [v, c]), "rgba(0,0,0,0)");
+const bandColor = match("距離帯", BANDS, "#eeeeee");
+const forestColor = match("森の種類", FOREST, "#999999");
+const degreeColor = match("植生自然度", DEGREE.map(([v, , c]) => [v, c]), "#cccccc");
 
-const colorExpr = {
-  degree: ["match", ["get", "植生自然度"], ...DEGREE.flatMap(([v, , c]) => [v, c]), "#cccccc"],
-  class: ["match", ["get", "植生区分"], ...CLASS.flatMap(([v, c]) => [v, c]), "#cccccc"],
-};
-
+// ---- 地図 ----
 const protocol = new pmtiles.Protocol();
 maplibregl.addProtocol("pmtiles", protocol.tile);
-const pmtilesUrl = new URL(`${DATA}.pmtiles`, location.href).href;
+const gsi = name => ({
+  type: "raster", tileSize: 256, maxzoom: 18,
+  tiles: [`https://cyberjapandata.gsi.go.jp/xyz/${name}/{z}/{x}/{y}.${name === "pale" ? "png" : "jpg"}`],
+  attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
+});
 
 const map = new maplibregl.Map({
   container: "map",
@@ -141,38 +169,36 @@ const map = new maplibregl.Map({
   style: {
     version: 8,
     sources: {
-      pale: {
-        type: "raster", tileSize: 256, maxzoom: 18,
-        tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],
-        attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
-      },
-      photo: {
-        type: "raster", tileSize: 256, maxzoom: 18,
-        tiles: ["https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg"],
-        attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
-      },
+      pale: gsi("pale"),
+      photo: gsi("seamlessphoto"),
       veg: {
-        type: "vector", url: `pmtiles://${pmtilesUrl}`,
+        type: "vector", url: `pmtiles://${new URL(PMTILES, location.href).href}`,
         attribution: '<a href="https://geoportal.env.go.jp/datasets/490a48eaae6d464f8feacc50ad5bf6e5" target="_blank">環境省 現存植生図2024</a>',
       },
-      watershed: { type: "geojson", data: "data/reference/YOKOZEriverWatershed.geojson",
-        attribution: "国土数値情報（流域界）" },
+      watershed: { type: "geojson", data: "data/reference/YOKOZEriverWatershed.geojson", attribution: "国土数値情報（流域界）" },
       town: { type: "geojson", data: "data/reference/YokozeTownBoundary_OSM.geojson",
         attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a>' },
     },
     layers: [
       { id: "pale", type: "raster", source: "pale" },
       { id: "photo", type: "raster", source: "photo", layout: { visibility: "none" } },
-      { id: "around-fill", type: "fill", source: "veg", "source-layer": "around",
-        paint: { "fill-color": colorExpr.degree, "fill-opacity": 0.3 } },
-      { id: "veg-fill", type: "fill", source: "veg", "source-layer": "vegetation",
-        paint: { "fill-color": colorExpr.degree, "fill-opacity": 0.78 } },
-      { id: "veg-line", type: "line", source: "veg", "source-layer": "vegetation",
-        minzoom: 12, paint: { "line-color": "#ffffff", "line-width": 0.4, "line-opacity": 0.7 } },
-      { id: "veg-hl", type: "line", source: "veg", "source-layer": "vegetation",
-        filter: ["==", ["get", "src_fid"], -1], paint: { "line-color": "#d00", "line-width": 2.5 } },
+      // 植生モード
+      { id: "veg-around", type: "fill", source: "veg", "source-layer": "around", layout: { visibility: "none" },
+        paint: { "fill-color": degreeColor, "fill-opacity": 0.3 } },
+      { id: "veg-fill", type: "fill", source: "veg", "source-layer": "vegetation", layout: { visibility: "none" },
+        paint: { "fill-color": degreeColor, "fill-opacity": 0.78 } },
+      // 境界・候補モード
+      { id: "dist-fill", type: "fill", source: "veg", "source-layer": "distance",
+        paint: { "fill-color": bandColor, "fill-opacity": 0.85 } },
+      { id: "living-fill", type: "fill", source: "veg", "source-layer": "vegetation",
+        filter: ["<=", ["get", "植生自然度"], 3], paint: { "fill-color": livingColor, "fill-opacity": 0.85 } },
+      { id: "veg-line", type: "line", source: "veg", "source-layer": "vegetation", minzoom: 13,
+        paint: { "line-color": "#ffffff", "line-width": 0.4, "line-opacity": 0.6 } },
+      { id: "edge-line", type: "line", source: "veg", "source-layer": "edge",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": forestColor, "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 15, 4] } },
       { id: "town-line", type: "line", source: "town",
-        paint: { "line-color": "#6e40c9", "line-width": 2, "line-dasharray": [3, 2] } },
+        paint: { "line-color": "#6e40c9", "line-width": 1.5, "line-dasharray": [3, 2] } },
       { id: "watershed-line", type: "line", source: "watershed",
         paint: { "line-color": "#0b4f9c", "line-width": 2.5 } },
     ],
@@ -181,92 +207,167 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl(), "top-right");
 map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
 
-// ---- 凡例（流域内の面積割合は統計 CSV から） ----
-let stats = {};
-let mode = "degree";
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-function renderLegend() {
-  const items = mode === "degree"
-    ? DEGREE.map(([v, name, c]) => ({ key: v, name, c, pct: stats.degree[v] }))
-    : CLASS.map(([name, c]) => ({ key: name, name, c, pct: stats.class[name] }));
-  document.getElementById("legend").innerHTML = items.map(i => {
-    const pct = i.pct ? i.pct.toFixed(1) + "%" : "—";
-    return `<li><span class="sw" style="background:${i.c}"></span><span>${esc(i.name)}</span>
-      <span class="pct">${pct}</span>
-      <span class="bar" style="width:${i.pct || 0}%;background:${i.c}"></span></li>`;
-  }).join("");
-}
-
-function setMode(m) {
-  mode = m;
-  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === m));
-  for (const id of ["veg-fill", "around-fill"]) map.setPaintProperty(id, "fill-color", colorExpr[m]);
-  renderLegend();
-}
+// ---- 集計（CSV から） ----
+const S = { edge: {}, area: {}, cand: {}, degree: {} };
+const fmt = (n, d = 0) => n.toLocaleString("ja-JP", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 async function loadStats() {
-  const csv = await fetch(`${DATA.replace("_v0.1.0_FO", "_stats_v0.1.0_FO")}.csv`).then(r => r.text());
-  const next = { degree: {}, class: {} };
-  csv.trim().split("\n").slice(1).forEach(line => {
-    const [kind, value, , , pct] = line.split(",");
-    if (kind === "植生自然度") next.degree[+value] = +pct;
-    else next.class[value] = +pct;
-  });
-  stats = next;
-  renderLegend();
-}
-stats = { degree: {}, class: {} };
-renderLegend();
-loadStats().catch(() => {});
+  const parse = t => t.trim().split("\n").slice(1).map(l => l.split(","));
+  const [edge, veg] = await Promise.all([
+    fetch(`${D}satoyama-edge-stats_v0.1.0_FO.csv`).then(r => r.text()).then(parse),
+    fetch(`${D}vegetation2024_stats_v0.1.0_FO.csv`).then(r => r.text()).then(parse),
+  ]);
+  for (const [item, a, b, v] of edge) {
+    if (item === "境界線の長さ_km") S.edge[a] = (S.edge[a] || 0) + +v;
+    else if (item === "森の面積_ha") S.area[`${a}|${b}`] = +v;
+    else if (item === "候補の面積_ha") S.cand[a] = +v;
+  }
+  for (const [item, value, , , pct] of veg) if (item === "植生自然度") S.degree[+value] = +pct;
 
-document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  const near = ["植林地", "二次林", "自然林"].reduce((s, k) => s + S.area[`${k}|0〜50m`] + S.area[`${k}|50〜100m`], 0);
+  const edgeKm = Object.values(S.edge).reduce((s, v) => s + v, 0);
+  document.getElementById("kpi-edge").textContent = `${fmt(edgeKm)} km`;
+  document.getElementById("kpi-near").textContent = `${fmt(near)} ha`;
+  document.getElementById("kpi-exp").textContent = `${fmt(S.cand["体験"])} ha`;
+  document.getElementById("kpi-care").textContent = `${fmt(S.cand["手入れ"])} ha`;
+  render();
+}
+
+// ---- 表示モード ----
+let mode = "edge";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sw = c => `<span class="sw" style="background:${c}"></span>`;
+const ln = c => `<span class="ln" style="background:${c}"></span>`;
+const row = (mark, name, val = "") => `<li>${mark}<span>${esc(name)}</span><span class="pct">${val}</span></li>`;
+const pctNear = k => {
+  const a = b => S.area[`${k}|${b}`] || 0;
+  const tot = BANDS.reduce((s, [b]) => s + a(b), 0);
+  return tot ? `${k}全体の ${fmt((a("0〜50m") + a("50〜100m")) / tot * 100)}%` : "";
+};
+
+const MODES = {
+  edge: {
+    desc: "森を「暮らしの場（市街地・農地）からの距離」で色分けし、森と暮らしの場が接する線を森の種類ごとに示します。",
+    legend: () => [
+      ...BANDS.map(([b, c]) => row(sw(c), `森：暮らしの場から ${b}`)),
+      ...LIVING.map(([, n, c]) => row(sw(c), `暮らしの場：${n}`)),
+      ...FOREST.map(([k, c]) => row(ln(c), `接する線：${k}`, S.edge[k] ? `${fmt(S.edge[k], 1)} km` : "")),
+    ],
+    paint: { band: bandColor, filter: null, dim: false },
+    edge: null,
+  },
+  exp: {
+    desc: "暮らしの場から 100m 以内にある自然林・二次林です。歩いて行ける身近な森として、森林体験や観察会の場所探しに。"
+      + "自然林の約 3 割はこの範囲にあり、その多くはイロハモミジ－ケヤキ群集です。",
+    legend: () => [
+      row(sw("#6d28d9"), "自然林（100m 以内）", pctNear("自然林")),
+      row(sw("#4d9a2a"), "二次林（100m 以内）", pctNear("二次林")),
+      row(sw("#e7ece4"), "その他の森"),
+      ...LIVING.map(([, n, c]) => row(sw(c), `暮らしの場：${n}`)),
+    ],
+    paint: { band: ["case", ["==", ["get", "候補"], "体験"], forestColor, "#e7ece4"] },
+    edge: ["in", ["get", "森の種類"], ["literal", ["自然林", "二次林"]]],
+  },
+  care: {
+    desc: "暮らしの場から 50m 以内の植林地（95% がスギ・ヒノキ・サワラ植林）です。"
+      + "家や畑のすぐそばの植林地は、間伐などの手入れや見回りを考えるときの優先候補になります。",
+    legend: () => [
+      row(sw("#0f766e"), "植林地（50m 以内）", S.cand["手入れ"] ? `${fmt(S.cand["手入れ"], 1)} ha` : ""),
+      row(sw("#e7ece4"), "その他の森"),
+      row(ln("#0f766e"), "植林地が接する線", S.edge["植林地"] ? `${fmt(S.edge["植林地"], 1)} km` : ""),
+      ...LIVING.map(([, n, c]) => row(sw(c), `暮らしの場：${n}`)),
+    ],
+    paint: { band: ["case", ["==", ["get", "候補"], "手入れ"], "#0f766e", "#e7ece4"] },
+    edge: ["==", ["get", "森の種類"], "植林地"],
+  },
+  veg: {
+    desc: "元になった植生図を、植生自然度（人の手の入り方）で色分けしたものです。数字は流域内の面積割合です。",
+    legend: () => DEGREE.map(([v, n, c]) => row(sw(c), n, S.degree[v] ? `${S.degree[v].toFixed(1)}%` : "—")),
+  },
+};
+
+function render() {
+  const m = MODES[mode];
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === mode));
+  document.getElementById("mode-desc").textContent = m.desc;
+  document.getElementById("legend").innerHTML = m.legend().join("");
+  if (!map.isStyleLoaded()) return;
+  const veg = mode === "veg";
+  vis(["veg-fill", "veg-around"], veg);
+  vis(["dist-fill", "living-fill"], !veg);
+  vis(["edge-line"], !veg && document.getElementById("show-edge").checked);
+  if (!veg) {
+    map.setPaintProperty("dist-fill", "fill-color", m.paint.band);
+    map.setFilter("edge-line", m.edge);
+  }
+}
 
 const vis = (ids, on) => ids.forEach(id => map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
 const bind = (id, fn) => document.getElementById(id).addEventListener("change", e => fn(e.target.checked));
+document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => { mode = b.dataset.mode; render(); }));
+
 map.on("load", () => {
-  bind("show-around", on => vis(["around-fill"], on));
+  bind("show-edge", () => render());
   bind("show-watershed", on => vis(["watershed-line"], on));
   bind("show-town", on => vis(["town-line"], on));
   bind("show-photo", on => { vis(["photo"], on); vis(["pale"], !on); });
+  render();
 });
+render();
+loadStats().catch(() => {});
 
 // ---- ポップアップ ----
-const fmtArea = m2 => m2 >= 10000 ? `${(m2 / 10000).toFixed(2)} ha` : `${Math.round(m2).toLocaleString()} m²`;
+const fmtArea = m2 => m2 >= 10000 ? `${(m2 / 10000).toFixed(2)} ha` : `${fmt(m2)} m²`;
+const CAND = {
+  "体験": ["体験の候補", "#4d9a2a", "暮らしの場から 100m 以内の自然林・二次林"],
+  "手入れ": ["手入れの候補", "#0f766e", "暮らしの場から 50m 以内の植林地"],
+};
+const table = rows => `<table>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>`;
 
 map.on("click", e => {
-  const f = map.queryRenderedFeatures(e.point, { layers: ["veg-fill", "around-fill"] })[0];
-  if (!f) { map.setFilter("veg-hl", ["==", ["get", "src_fid"], -1]); return; }
+  const layers = mode === "veg" ? ["veg-fill", "veg-around"] : ["edge-line", "dist-fill", "living-fill"];
+  const f = map.queryRenderedFeatures([[e.point.x - 3, e.point.y - 3], [e.point.x + 3, e.point.y + 3]], { layers })[0];
+  if (!f) return;
   const p = f.properties;
-  const inside = f.layer.id === "veg-fill";
-  if (inside) map.setFilter("veg-hl", ["==", ["get", "src_fid"], p.src_fid]);
-  const rows = [
-    ["植生自然度", `${p["植生自然度"]}（${p["植生自然度区分"]}）`],
-    ["植生区分", p["植生区分"]],
-    inside ? ["凡例コード", p["凡例コード"]] : null,
-    inside ? ["面積（流域内）", fmtArea(p["面積_m2"])] : null,
-    inside ? ["調査年度", p["作成年度"]] : ["位置", "横瀬川流域の外"],
-  ].filter(Boolean);
-  new maplibregl.Popup({ maxWidth: "300px" })
-    .setLngLat(e.lngLat)
-    .setHTML(`<b>${esc(p["凡例名"])}</b><table>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>`)
-    .addTo(map);
+  let html;
+  if (f.layer.id === "edge-line") {
+    html = `<b>森と暮らしの場が接する線</b>${table([
+      ["森", `${p["森の種類"]}（${p["森の凡例名"]}）`],
+      ["接する土地", `${p["接する土地"]}（${p["接する土地の凡例名"]}）`],
+      ["長さ", `${fmt(p["長さ_m"])} m`],
+    ])}`;
+  } else if (f.layer.id === "dist-fill") {
+    const c = CAND[p["候補"]];
+    html = `<b>${esc(p["凡例名"])}</b>${table([
+      ["森の種類", p["森の種類"]],
+      ["暮らしの場から", p["距離帯"]],
+      ["この部分の面積", fmtArea(p["面積_m2"])],
+    ])}${c ? `<span class="tag" style="background:${c[1]}">${c[0]}</span><br><small>${c[2]}</small>` : ""}`;
+  } else if (f.layer.id === "living-fill") {
+    html = `<b>${esc(p["凡例名"])}</b>${table([["区分", `暮らしの場（${p["植生自然度区分"]}）`]])}`;
+  } else {
+    const inside = f.layer.id === "veg-fill";
+    html = `<b>${esc(p["凡例名"])}</b>${table([
+      ["植生自然度", `${p["植生自然度"]}（${p["植生自然度区分"]}）`],
+      ["植生区分", p["植生区分"]],
+      ...(inside ? [["面積（流域内）", fmtArea(p["面積_m2"])], ["調査年度", p["作成年度"]]] : [["位置", "横瀬川流域の外"]]),
+    ])}`;
+  }
+  new maplibregl.Popup({ maxWidth: "300px" }).setLngLat(e.lngLat).setHTML(html).addTo(map);
 });
-for (const id of ["veg-fill", "around-fill"]) {
+for (const id of ["edge-line", "dist-fill", "living-fill", "veg-fill", "veg-around"]) {
   map.on("mouseenter", id, () => map.getCanvas().style.cursor = "pointer");
   map.on("mouseleave", id, () => map.getCanvas().style.cursor = "");
 }
 
-// スマホでは凡例パネルを開閉できるようにする（最初は閉じておく）
+// ---- 画面幅に合わせた初期表示 ----
 const narrow = matchMedia("(max-width: 640px)").matches;
 const panel = document.getElementById("panel");
 if (narrow) panel.classList.add("closed");
 document.getElementById("toggle").addEventListener("click", () => panel.classList.toggle("closed"));
-
-// URL に位置の指定がなければ、横瀬川流域全体が見えるように合わせる
 if (!location.hash) {
   map.fitBounds([[139.0846, 35.9265], [139.1786, 36.0269]], {
-    padding: narrow ? 20 : { top: 30, bottom: 30, left: 380, right: 60 }, animate: false,
+    padding: narrow ? 20 : { top: 30, bottom: 30, left: 400, right: 60 }, animate: false,
   });
 }
 </script>
