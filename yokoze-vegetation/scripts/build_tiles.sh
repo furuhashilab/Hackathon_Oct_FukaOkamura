@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# 加工済み GeoJSON から FlatGeobuf と PMTiles を作る。
+# 加工済み GeoJSON（process.py, edge.py の出力）から FlatGeobuf と PMTiles を作る。
 # 必要なもの: GDAL (ogr2ogr), tippecanoe, Python 3
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-P=data/processed/YOKOZEatlas2026_morigawa_vegetation2024_v0.1.0_FO
+D=data/processed
+P=$D/YOKOZEatlas2026_morigawa_vegetation2024_v0.1.0_FO
+EDGE=$D/YOKOZEatlas2026_morigawa_satoyama-edge_v0.1.0_FO
+DIST=$D/YOKOZEatlas2026_morigawa_forest-distance_v0.1.0_FO
 AROUND=$(mktemp --suffix=.geojson)
 trap 'rm -f "$AROUND"' EXIT
 
 ogr2ogr -f FlatGeobuf "$P.fgb" "$P.geojson" -nln vegetation
+ogr2ogr -f FlatGeobuf "$EDGE.fgb" "$EDGE.geojson" -nln edge
+ogr2ogr -f FlatGeobuf "$DIST.fgb" "$DIST.geojson" -nln distance
 
 # 周辺部（横瀬町境界 3km バッファ内）は表示に使う属性だけに絞り、バッファで切り抜く
 python3 - "$AROUND" <<'PY'
@@ -31,4 +36,5 @@ PY
 
 tippecanoe -q -f -o "$P.pmtiles" -Z9 -z15 --detect-shared-borders \
   --no-tile-size-limit --no-feature-limit \
-  -L vegetation:"$P.geojson" -L around:"$AROUND"
+  -L vegetation:"$P.geojson" -L around:"$AROUND" \
+  -L edge:"$EDGE.geojson" -L distance:"$DIST.geojson"
