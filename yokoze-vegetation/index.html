@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>横瀬川流域 植生マップ</title>
+<meta name="description" content="環境省「現存植生図2024」を横瀬川流域で切り抜き、MapLibre GL JS で可視化したウェブマップ（YOKOZE Atlas 2026）">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1f2328; --muted: #59636e; --border: #d1d9e0;
+    --accent: #1a7f37; --panel: rgba(255, 255, 255, .96);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --fg: #e6edf3; --muted: #9198a1; --border: #3d444d;
+      --accent: #3fb950; --panel: rgba(22, 27, 34, .96);
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+  body { font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; line-height: 1.5; }
+  #map { position: absolute; inset: 0; }
+  #panel {
+    position: absolute; top: 12px; left: 12px; width: 340px; max-height: calc(100% - 24px);
+    overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 14px 16px; box-shadow: 0 4px 16px rgba(0, 0, 0, .15); z-index: 1;
+  }
+  h1 { font-size: 1.15rem; margin: 0 0 2px; }
+  .sub { color: var(--muted); font-size: .8rem; margin: 0 0 10px; }
+  h2 { font-size: .85rem; margin: 14px 0 6px; color: var(--muted); font-weight: 600; }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button {
+    flex: 1; border: 0; padding: 6px 4px; background: transparent; color: var(--fg);
+    font: inherit; font-size: .8rem; cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  .legend { list-style: none; margin: 0; padding: 0; font-size: .8rem; }
+  .legend li { display: grid; grid-template-columns: 14px 1fr auto; gap: 8px; align-items: center; padding: 2px 0; }
+  .legend .sw { width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, .2); }
+  .legend .pct { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bar { height: 4px; border-radius: 2px; grid-column: 2 / 4; margin-top: -2px; }
+  label.chk { display: flex; gap: 6px; align-items: center; font-size: .8rem; padding: 2px 0; cursor: pointer; }
+  .note { font-size: .72rem; color: var(--muted); margin-top: 12px; }
+  .note a { color: var(--accent); }
+  #toggle {
+    display: none; position: absolute; top: 12px; left: 12px; z-index: 2;
+    border: 1px solid var(--border); background: var(--panel); color: var(--fg);
+    border-radius: 6px; padding: 6px 10px; font: inherit; font-size: .85rem;
+  }
+  .maplibregl-popup-content { font-size: .8rem; color: #1f2328; }
+  .maplibregl-popup-content b { font-size: .9rem; }
+  .maplibregl-popup-content table { border-collapse: collapse; margin-top: 4px; }
+  .maplibregl-popup-content th { text-align: left; color: #59636e; font-weight: normal; padding: 1px 8px 1px 0; white-space: nowrap; }
+  @media (max-width: 640px) {
+    #panel { top: auto; bottom: 0; left: 0; right: 0; width: auto; max-height: 48%; border-radius: 10px 10px 0 0; }
+    #panel.closed { display: none; }
+    #toggle { display: block; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<button id="toggle" type="button">凡例</button>
+<aside id="panel">
+  <h1>横瀬川流域 植生マップ</h1>
+  <p class="sub">環境省「現存植生図2024」× 横瀬川流域（埼玉県秩父郡横瀬町）<br>
+    流域面積 約 59.9 km² のうち、植林地が 47.5%、二次林が 32.0% を占めます。</p>
+
+  <h2>色分け</h2>
+  <div class="seg" role="group" aria-label="色分け">
+    <button type="button" data-mode="degree" aria-pressed="true">植生自然度</button>
+    <button type="button" data-mode="class" aria-pressed="false">植生区分</button>
+  </div>
+
+  <h2 id="legend-title">流域内の面積割合</h2>
+  <ul class="legend" id="legend"></ul>
+  <p class="note" style="margin-top:4px">「—」は流域内にない区分です（周辺部には含まれる場合があります）。</p>
+
+  <h2>表示</h2>
+  <label class="chk"><input type="checkbox" id="show-around" checked> 流域外の植生（町境から 3km 以内）</label>
+  <label class="chk"><input type="checkbox" id="show-watershed" checked> 横瀬川流域界</label>
+  <label class="chk"><input type="checkbox" id="show-town" checked> 横瀬町の町境</label>
+  <label class="chk"><input type="checkbox" id="show-photo"> 航空写真に切り替え</label>
+
+  <p class="note">
+    地図上のポリゴンをクリックすると群落名などを表示します。<br>
+    出典：<a href="https://geoportal.env.go.jp/datasets/490a48eaae6d464f8feacc50ad5bf6e5" target="_blank" rel="noopener">環境省 生物多様性センター「現存植生図2024」</a>（CC BY 4.0 互換）を加工して作成。
+    流域界：国土数値情報（流域界）、町境：© OpenStreetMap contributors（ODbL）。
+    背景地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>。<br>
+    <a href="https://github.com/furuhashilab/YOKOZEatlas2026" target="_blank" rel="noopener">YOKOZE Atlas 2026</a> ・ 本地図・加工データは CC BY 4.0
+  </p>
+</aside>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
+<script>
+const DATA = "data/processed/YOKOZEatlas2026_morigawa_vegetation2024_v0.1.0_FO";
+
+// 植生自然度（環境省の 10 区分 + 自然裸地・開放水域）
+const DEGREE = [
+  [10, "自然草原", "#c9a0dc"],
+  [9, "自然林", "#0b5d1e"],
+  [8, "二次林（自然林に近いもの）", "#2e8b3d"],
+  [7, "二次林", "#7cbf4a"],
+  [6, "植林地", "#2f7f7a"],
+  [5, "二次草原（背の高い草原）", "#b8d98a"],
+  [4, "二次草原（背の低い草原）", "#d8eba8"],
+  [3, "農耕地（樹園地）", "#e3b35b"],
+  [2, "農耕地（水田・畑）", "#f4e27a"],
+  [1, "市街地等", "#9a9a9a"],
+  [98, "自然裸地", "#cdb79e"],
+  [99, "開放水域", "#5b9bd5"],
+];
+
+const CLASS = [
+  ["ブナクラス域自然植生", "#0b5d1e"],
+  ["ブナクラス域代償植生", "#5aa469"],
+  ["ヤブツバキクラス域自然植生", "#2e7d32"],
+  ["ヤブツバキクラス域代償植生", "#9ccc65"],
+  ["河辺・湿原・塩沼地・砂丘植生", "#80cbc4"],
+  ["植林地・耕作地植生", "#f2c94c"],
+  ["その他", "#a0a0a0"],
+];
+
+const colorExpr = {
+  degree: ["match", ["get", "植生自然度"], ...DEGREE.flatMap(([v, , c]) => [v, c]), "#cccccc"],
+  class: ["match", ["get", "植生区分"], ...CLASS.flatMap(([v, c]) => [v, c]), "#cccccc"],
+};
+
+const protocol = new pmtiles.Protocol();
+maplibregl.addProtocol("pmtiles", protocol.tile);
+const pmtilesUrl = new URL(`${DATA}.pmtiles`, location.href).href;
+
+const map = new maplibregl.Map({
+  container: "map",
+  center: [139.13, 35.975],
+  zoom: 11.6,
+  maxBounds: [[138.9, 35.82], [139.36, 36.12]],
+  hash: true,
+  style: {
+    version: 8,
+    sources: {
+      pale: {
+        type: "raster", tileSize: 256, maxzoom: 18,
+        tiles: ["https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png"],
+        attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
+      },
+      photo: {
+        type: "raster", tileSize: 256, maxzoom: 18,
+        tiles: ["https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg"],
+        attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a>',
+      },
+      veg: {
+        type: "vector", url: `pmtiles://${pmtilesUrl}`,
+        attribution: '<a href="https://geoportal.env.go.jp/datasets/490a48eaae6d464f8feacc50ad5bf6e5" target="_blank">環境省 現存植生図2024</a>',
+      },
+      watershed: { type: "geojson", data: "data/reference/YOKOZEriverWatershed.geojson",
+        attribution: "国土数値情報（流域界）" },
+      town: { type: "geojson", data: "data/reference/YokozeTownBoundary_OSM.geojson",
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap contributors</a>' },
+    },
+    layers: [
+      { id: "pale", type: "raster", source: "pale" },
+      { id: "photo", type: "raster", source: "photo", layout: { visibility: "none" } },
+      { id: "around-fill", type: "fill", source: "veg", "source-layer": "around",
+        paint: { "fill-color": colorExpr.degree, "fill-opacity": 0.3 } },
+      { id: "veg-fill", type: "fill", source: "veg", "source-layer": "vegetation",
+        paint: { "fill-color": colorExpr.degree, "fill-opacity": 0.78 } },
+      { id: "veg-line", type: "line", source: "veg", "source-layer": "vegetation",
+        minzoom: 12, paint: { "line-color": "#ffffff", "line-width": 0.4, "line-opacity": 0.7 } },
+      { id: "veg-hl", type: "line", source: "veg", "source-layer": "vegetation",
+        filter: ["==", ["get", "src_fid"], -1], paint: { "line-color": "#d00", "line-width": 2.5 } },
+      { id: "town-line", type: "line", source: "town",
+        paint: { "line-color": "#6e40c9", "line-width": 2, "line-dasharray": [3, 2] } },
+      { id: "watershed-line", type: "line", source: "watershed",
+        paint: { "line-color": "#0b4f9c", "line-width": 2.5 } },
+    ],
+  },
+});
+map.addControl(new maplibregl.NavigationControl(), "top-right");
+map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-right");
+
+// ---- 凡例（流域内の面積割合は統計 CSV から） ----
+let stats = {};
+let mode = "degree";
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function renderLegend() {
+  const items = mode === "degree"
+    ? DEGREE.map(([v, name, c]) => ({ key: v, name, c, pct: stats.degree[v] }))
+    : CLASS.map(([name, c]) => ({ key: name, name, c, pct: stats.class[name] }));
+  document.getElementById("legend").innerHTML = items.map(i => {
+    const pct = i.pct ? i.pct.toFixed(1) + "%" : "—";
+    return `<li><span class="sw" style="background:${i.c}"></span><span>${esc(i.name)}</span>
+      <span class="pct">${pct}</span>
+      <span class="bar" style="width:${i.pct || 0}%;background:${i.c}"></span></li>`;
+  }).join("");
+}
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.mode === m));
+  for (const id of ["veg-fill", "around-fill"]) map.setPaintProperty(id, "fill-color", colorExpr[m]);
+  renderLegend();
+}
+
+async function loadStats() {
+  const csv = await fetch(`${DATA.replace("_v0.1.0_FO", "_stats_v0.1.0_FO")}.csv`).then(r => r.text());
+  const next = { degree: {}, class: {} };
+  csv.trim().split("\n").slice(1).forEach(line => {
+    const [kind, value, , , pct] = line.split(",");
+    if (kind === "植生自然度") next.degree[+value] = +pct;
+    else next.class[value] = +pct;
+  });
+  stats = next;
+  renderLegend();
+}
+stats = { degree: {}, class: {} };
+renderLegend();
+loadStats().catch(() => {});
+
+document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+const vis = (ids, on) => ids.forEach(id => map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
+const bind = (id, fn) => document.getElementById(id).addEventListener("change", e => fn(e.target.checked));
+map.on("load", () => {
+  bind("show-around", on => vis(["around-fill"], on));
+  bind("show-watershed", on => vis(["watershed-line"], on));
+  bind("show-town", on => vis(["town-line"], on));
+  bind("show-photo", on => { vis(["photo"], on); vis(["pale"], !on); });
+});
+
+// ---- ポップアップ ----
+const fmtArea = m2 => m2 >= 10000 ? `${(m2 / 10000).toFixed(2)} ha` : `${Math.round(m2).toLocaleString()} m²`;
+
+map.on("click", e => {
+  const f = map.queryRenderedFeatures(e.point, { layers: ["veg-fill", "around-fill"] })[0];
+  if (!f) { map.setFilter("veg-hl", ["==", ["get", "src_fid"], -1]); return; }
+  const p = f.properties;
+  const inside = f.layer.id === "veg-fill";
+  if (inside) map.setFilter("veg-hl", ["==", ["get", "src_fid"], p.src_fid]);
+  const rows = [
+    ["植生自然度", `${p["植生自然度"]}（${p["植生自然度区分"]}）`],
+    ["植生区分", p["植生区分"]],
+    inside ? ["凡例コード", p["凡例コード"]] : null,
+    inside ? ["面積（流域内）", fmtArea(p["面積_m2"])] : null,
+    inside ? ["調査年度", p["作成年度"]] : ["位置", "横瀬川流域の外"],
+  ].filter(Boolean);
+  new maplibregl.Popup({ maxWidth: "300px" })
+    .setLngLat(e.lngLat)
+    .setHTML(`<b>${esc(p["凡例名"])}</b><table>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>`)
+    .addTo(map);
+});
+for (const id of ["veg-fill", "around-fill"]) {
+  map.on("mouseenter", id, () => map.getCanvas().style.cursor = "pointer");
+  map.on("mouseleave", id, () => map.getCanvas().style.cursor = "");
+}
+
+// スマホでは凡例パネルを開閉できるようにする（最初は閉じておく）
+const narrow = matchMedia("(max-width: 640px)").matches;
+const panel = document.getElementById("panel");
+if (narrow) panel.classList.add("closed");
+document.getElementById("toggle").addEventListener("click", () => panel.classList.toggle("closed"));
+
+// URL に位置の指定がなければ、横瀬川流域全体が見えるように合わせる
+if (!location.hash) {
+  map.fitBounds([[139.0846, 35.9265], [139.1786, 36.0269]], {
+    padding: narrow ? 20 : { top: 30, bottom: 30, left: 380, right: 60 }, animate: false,
+  });
+}
+</script>
+</body>
+</html>
