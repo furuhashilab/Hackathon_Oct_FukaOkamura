@@ -1,5 +1,8 @@
 # Claude Code を使って Panoramax にアップロードした写真の位置を地図上に反映してみた！
 
+> **12月 YOKOZE Atlas ハッカソンの成果物（横瀬川流域の植生マップ）は [`yokoze-vegetation/`](yokoze-vegetation/) にあります。**
+> ウェブマップ：https://furuhashilab.github.io/Hackathon_Oct_FukaOkamura/yokoze-vegetation/
+
 こんにちは。岡村です。
 
 SoTM Asia Osaka の NANBA Wheelchair Mapping Party で、Mapillary 以外にも Panoramax があることを知ったので、今回試しに使ってみました。
