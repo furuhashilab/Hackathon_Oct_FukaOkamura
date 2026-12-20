@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>森と暮らしの境界マップ</title>
-<meta name="description" content="横瀬川流域で、森と暮らしの場（市街地・農地）が接する「里山エッジ」を、環境省「現存植生図2024」から可視化したウェブマップ（YOKOZE Atlas 2026）">
+<meta name="description" content="横瀬川流域で、森と暮らしの場（住宅地・農地・建物）が接する「里山エッジ」を、環境省「現存植生図2024」と国土地理院の建物・道路・標高から可視化したウェブマップ（YOKOZE Atlas 2026）">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
   :root {
@@ -76,14 +76,14 @@
 
   <p class="desc" style="margin-top:0">
     流域の約 8 割を占める森は、どこで人の暮らしと接しているのか。
-    市街地・農地と森が接する線と、暮らしの場からの距離を地図にしました。
+    住宅地・農地・建物と森が接する線と、暮らしの場からの距離・道のり・傾斜を地図にしました。
     森で何かを始めたい人が、<b>行きやすい森</b>と<b>手を入れたい森</b>を探すための地図です。
   </p>
 
   <div class="kpis">
     <div class="kpi"><div class="v" id="kpi-edge">—</div><div class="k">森と暮らしの場が接する線の長さ</div></div>
     <div class="kpi"><div class="v" id="kpi-near">—</div><div class="k">暮らしの場から 100m 以内の森</div></div>
-    <div class="kpi"><div class="v" id="kpi-exp">—</div><div class="k">体験の候補<br>（100m 以内の自然林・二次林）</div></div>
+    <div class="kpi"><div class="v" id="kpi-exp">—</div><div class="k">体験の候補<br>（近くて、道から入れて、急でない自然林・二次林）</div></div>
     <div class="kpi"><div class="v" id="kpi-care">—</div><div class="k">手入れの候補<br>（50m 以内の植林地）</div></div>
   </div>
 
@@ -107,9 +107,13 @@
 
   <p class="note">
     地図上の森や線をクリックすると詳細を表示します。<br>
+    <b>暮らしの場</b>：植生図の住宅地・市街地・農地・公園墓地と、国土地理院の建物（造成地・工場地帯は除く）。
+    <b>道のり</b>：暮らしの場から道路（自動車専用道を除く）を通って、森から 30m 以内の道路上の点まで。
+    <b>傾斜</b>：国土地理院の 5m メッシュ標高から計算した平均傾斜。区分は林野庁「森林作業道作設指針」による。<br>
     <b>ご注意</b>：植生図の横瀬町付近はすべて 2011 年度の作成で、現在の状態とは違う場合があります。
-    「候補」は地図上の距離だけで選んだもので、所有者や立ち入りの可否、森の状態は別途確認が必要です。<br>
+    「候補」は距離・道のり・傾斜だけで選んだもので、所有者や立ち入りの可否、森の状態は別途確認が必要です。<br>
     出典：<a href="https://geoportal.env.go.jp/datasets/490a48eaae6d464f8feacc50ad5bf6e5" target="_blank" rel="noopener">環境省 生物多様性センター「現存植生図2024」</a>（CC BY 4.0 互換）を加工して作成。
+    建物・道路・標高：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>（地理院地図Vector・数値標高モデル）。
     流域界：国土数値情報（流域界）、町境：© OpenStreetMap contributors（ODbL）。
     背景地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>。<br>
     <a href="https://github.com/furuhashilab/YOKOZEatlas2026" target="_blank" rel="noopener">YOKOZE Atlas 2026</a> ・ 本地図・加工データは CC BY 4.0
@@ -121,13 +125,16 @@
 <script>
 const D = "data/processed/YOKOZEatlas2026_morigawa_";
 const PMTILES = `${D}vegetation2024_v0.1.0_FO.pmtiles`;
+const EDGE_STATS = `${D}satoyama-edge-stats_v0.2.0_FO.csv`;
 
 // ---- 色 ----
+// 暮らしの場（植生図の凡例 → まとめた区分）
 const LIVING = [
-  [1, "市街地等", "#8c8c8c"],
-  [2, "農耕地（水田・畑）", "#f1d77a"],
-  [3, "農耕地（樹園地）", "#e3b35b"],
+  ["住宅地・市街地", "#9a9a9a", ["市街地", "緑の多い住宅地"]],
+  ["農地", "#f1d77a", ["水田雑草群落", "畑雑草群落", "果樹園", "茶畑"]],
+  ["公園・墓地", "#c4b5d9", ["残存・植栽樹群をもった公園、墓地等"]],
 ];
+const BUILDING = "#4b5563";
 const BANDS = [
   ["0〜50m", "#c2410c"],
   ["50〜100m", "#f97316"],
@@ -146,7 +153,8 @@ const DEGREE = [
   [98, "自然裸地", "#cdb79e"], [99, "開放水域", "#5b9bd5"],
 ];
 const match = (prop, pairs, fallback) => ["match", ["get", prop], ...pairs.flat(), fallback];
-const livingColor = match("植生自然度", LIVING.map(([v, , c]) => [v, c]), "rgba(0,0,0,0)");
+const livingLegends = LIVING.flatMap(([, , ls]) => ls);
+const livingColor = ["match", ["get", "凡例名"], ...LIVING.flatMap(([, c, ls]) => [ls, c]), "rgba(0,0,0,0)"];
 const bandColor = match("距離帯", BANDS, "#eeeeee");
 const forestColor = match("森の種類", FOREST, "#999999");
 const degreeColor = match("植生自然度", DEGREE.map(([v, , c]) => [v, c]), "#cccccc");
@@ -173,7 +181,7 @@ const map = new maplibregl.Map({
       photo: gsi("seamlessphoto"),
       veg: {
         type: "vector", url: `pmtiles://${new URL(PMTILES, location.href).href}`,
-        attribution: '<a href="https://geoportal.env.go.jp/datasets/490a48eaae6d464f8feacc50ad5bf6e5" target="_blank">環境省 現存植生図2024</a>',
+        attribution: '<a href="https://geoportal.env.go.jp/datasets/490a48eaae6d464f8feacc50ad5bf6e5" target="_blank">環境省 現存植生図2024</a> | 国土地理院（建物・道路・標高）',
       },
       watershed: { type: "geojson", data: "data/reference/YOKOZEriverWatershed.geojson", attribution: "国土数値情報（流域界）" },
       town: { type: "geojson", data: "data/reference/YokozeTownBoundary_OSM.geojson",
@@ -191,7 +199,9 @@ const map = new maplibregl.Map({
       { id: "dist-fill", type: "fill", source: "veg", "source-layer": "distance",
         paint: { "fill-color": bandColor, "fill-opacity": 0.85 } },
       { id: "living-fill", type: "fill", source: "veg", "source-layer": "vegetation",
-        filter: ["<=", ["get", "植生自然度"], 3], paint: { "fill-color": livingColor, "fill-opacity": 0.85 } },
+        filter: ["in", ["get", "凡例名"], ["literal", livingLegends]], paint: { "fill-color": livingColor, "fill-opacity": 0.85 } },
+      { id: "building-fill", type: "fill", source: "veg", "source-layer": "building", minzoom: 13,
+        paint: { "fill-color": BUILDING, "fill-opacity": 0.9 } },
       { id: "veg-line", type: "line", source: "veg", "source-layer": "vegetation", minzoom: 13,
         paint: { "line-color": "#ffffff", "line-width": 0.4, "line-opacity": 0.6 } },
       { id: "edge-line", type: "line", source: "veg", "source-layer": "edge",
@@ -214,7 +224,7 @@ const fmt = (n, d = 0) => n.toLocaleString("ja-JP", { minimumFractionDigits: d, 
 async function loadStats() {
   const parse = t => t.trim().split("\n").slice(1).map(l => l.split(","));
   const [edge, veg] = await Promise.all([
-    fetch(`${D}satoyama-edge-stats_v0.1.0_FO.csv`).then(r => r.text()).then(parse),
+    fetch(EDGE_STATS).then(r => r.text()).then(parse),
     fetch(`${D}vegetation2024_stats_v0.1.0_FO.csv`).then(r => r.text()).then(parse),
   ]);
   for (const [item, a, b, v] of edge) {
@@ -239,43 +249,44 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const sw = c => `<span class="sw" style="background:${c}"></span>`;
 const ln = c => `<span class="ln" style="background:${c}"></span>`;
 const row = (mark, name, val = "") => `<li>${mark}<span>${esc(name)}</span><span class="pct">${val}</span></li>`;
-const pctNear = k => {
-  const a = b => S.area[`${k}|${b}`] || 0;
-  const tot = BANDS.reduce((s, [b]) => s + a(b), 0);
-  return tot ? `${k}全体の ${fmt((a("0〜50m") + a("50〜100m")) / tot * 100)}%` : "";
-};
+
+const livingRows = () => [
+  ...LIVING.map(([n, c]) => row(sw(c), `暮らしの場：${n}`)),
+  row(sw(BUILDING), "暮らしの場：建物（拡大すると表示）"),
+];
 
 const MODES = {
   edge: {
-    desc: "森を「暮らしの場（市街地・農地）からの距離」で色分けし、森と暮らしの場が接する線を森の種類ごとに示します。",
+    desc: "森を「暮らしの場（住宅地・農地・建物など）からの距離」で色分けし、森と暮らしの場が接する線を森の種類ごとに示します。",
     legend: () => [
       ...BANDS.map(([b, c]) => row(sw(c), `森：暮らしの場から ${b}`)),
-      ...LIVING.map(([, n, c]) => row(sw(c), `暮らしの場：${n}`)),
+      ...livingRows(),
       ...FOREST.map(([k, c]) => row(ln(c), `接する線：${k}`, S.edge[k] ? `${fmt(S.edge[k], 1)} km` : "")),
     ],
     paint: { band: bandColor, filter: null, dim: false },
     edge: null,
   },
   exp: {
-    desc: "暮らしの場から 100m 以内にある自然林・二次林です。歩いて行ける身近な森として、森林体験や観察会の場所探しに。"
-      + "自然林の約 3 割はこの範囲にあり、その多くはイロハモミジ－ケヤキ群集です。",
+    desc: "暮らしの場から 100m 以内にあり、道を通って徒歩 5 分（400m）以内に入口があって、平均傾斜が 30° 未満の自然林・二次林です。"
+      + "歩いて行けて入りやすい身近な森として、森林体験や観察会の場所探しに。",
     legend: () => [
-      row(sw("#6d28d9"), "自然林（100m 以内）", pctNear("自然林")),
-      row(sw("#4d9a2a"), "二次林（100m 以内）", pctNear("二次林")),
+      row(sw("#6d28d9"), "自然林（体験の候補）"),
+      row(sw("#4d9a2a"), "二次林（体験の候補）"),
       row(sw("#e7ece4"), "その他の森"),
-      ...LIVING.map(([, n, c]) => row(sw(c), `暮らしの場：${n}`)),
+      ...livingRows(),
     ],
     paint: { band: ["case", ["==", ["get", "候補"], "体験"], forestColor, "#e7ece4"] },
     edge: ["in", ["get", "森の種類"], ["literal", ["自然林", "二次林"]]],
   },
   care: {
     desc: "暮らしの場から 50m 以内の植林地（95% がスギ・ヒノキ・サワラ植林）です。"
-      + "家や畑のすぐそばの植林地は、間伐などの手入れや見回りを考えるときの優先候補になります。",
+      + "家や畑のすぐそばの植林地は、間伐などの手入れや見回りを考えるときの優先候補になります。"
+      + "このうち約 95% は傾斜 15〜30° の中傾斜地で、作業道を入れられる斜面です。",
     legend: () => [
       row(sw("#0f766e"), "植林地（50m 以内）", S.cand["手入れ"] ? `${fmt(S.cand["手入れ"], 1)} ha` : ""),
       row(sw("#e7ece4"), "その他の森"),
       row(ln("#0f766e"), "植林地が接する線", S.edge["植林地"] ? `${fmt(S.edge["植林地"], 1)} km` : ""),
-      ...LIVING.map(([, n, c]) => row(sw(c), `暮らしの場：${n}`)),
+      ...livingRows(),
     ],
     paint: { band: ["case", ["==", ["get", "候補"], "手入れ"], "#0f766e", "#e7ece4"] },
     edge: ["==", ["get", "森の種類"], "植林地"],
@@ -294,7 +305,7 @@ function render() {
   if (!map.isStyleLoaded()) return;
   const veg = mode === "veg";
   vis(["veg-fill", "veg-around"], veg);
-  vis(["dist-fill", "living-fill"], !veg);
+  vis(["dist-fill", "living-fill", "building-fill"], !veg);
   vis(["edge-line"], !veg && document.getElementById("show-edge").checked);
   if (!veg) {
     map.setPaintProperty("dist-fill", "fill-color", m.paint.band);
@@ -319,13 +330,13 @@ loadStats().catch(() => {});
 // ---- ポップアップ ----
 const fmtArea = m2 => m2 >= 10000 ? `${(m2 / 10000).toFixed(2)} ha` : `${fmt(m2)} m²`;
 const CAND = {
-  "体験": ["体験の候補", "#4d9a2a", "暮らしの場から 100m 以内の自然林・二次林"],
+  "体験": ["体験の候補", "#4d9a2a", "100m 以内・道のり 400m 以内・平均傾斜 30° 未満の自然林・二次林"],
   "手入れ": ["手入れの候補", "#0f766e", "暮らしの場から 50m 以内の植林地"],
 };
 const table = rows => `<table>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join("")}</table>`;
 
 map.on("click", e => {
-  const layers = mode === "veg" ? ["veg-fill", "veg-around"] : ["edge-line", "dist-fill", "living-fill"];
+  const layers = mode === "veg" ? ["veg-fill", "veg-around"] : ["edge-line", "building-fill", "dist-fill", "living-fill"];
   const f = map.queryRenderedFeatures([[e.point.x - 3, e.point.y - 3], [e.point.x + 3, e.point.y + 3]], { layers })[0];
   if (!f) return;
   const p = f.properties;
@@ -341,10 +352,15 @@ map.on("click", e => {
     html = `<b>${esc(p["凡例名"])}</b>${table([
       ["森の種類", p["森の種類"]],
       ["暮らしの場から", p["距離帯"]],
+      ["道のり", p["道のり_m"] == null ? "近くに道路なし" : +p["道のり_m"] === 0 ? "暮らしの場のすぐそば" : `約 ${fmt(+p["道のり_m"])} m`],
+      ["平均傾斜", p["平均傾斜_度"] == null ? "—" : `${(+p["平均傾斜_度"]).toFixed(1)}°（${p["傾斜区分"]}）`],
       ["この部分の面積", fmtArea(p["面積_m2"])],
     ])}${c ? `<span class="tag" style="background:${c[1]}">${c[0]}</span><br><small>${c[2]}</small>` : ""}`;
+  } else if (f.layer.id === "building-fill") {
+    html = `<b>建物</b>${table([["区分", "暮らしの場（国土地理院の建物）"]])}`;
   } else if (f.layer.id === "living-fill") {
-    html = `<b>${esc(p["凡例名"])}</b>${table([["区分", `暮らしの場（${p["植生自然度区分"]}）`]])}`;
+    const g = LIVING.find(([, , ls]) => ls.includes(p["凡例名"]));
+    html = `<b>${esc(p["凡例名"])}</b>${table([["区分", `暮らしの場（${g ? g[0] : ""}）`]])}`;
   } else {
     const inside = f.layer.id === "veg-fill";
     html = `<b>${esc(p["凡例名"])}</b>${table([
